@@ -25,7 +25,7 @@
 #include "i2c_bb.h"
 #include "i2c_ds3231_bb.h"
 
-char   *revision_nr = "0.33";   // RGB Platform SW revision number
+char   *revision_nr = "0.34";   // RGB Platform SW revision number
 extern uint8_t atascii[128][8]; // Atari XL Font
 extern char rs232_inbuf[];
 bool   dst_active = false; // true = Daylight Saving Time active
@@ -58,6 +58,8 @@ uint8_t cur_row2_idx;  // points to char. being displayed
 int8_t  row2_bit;      // points to bit nr. to display
 uint8_t lk_status;     // Lichtkrant status [LK1, LK2, LK1SHL, LK2SHL].
 
+extern volatile uint8_t frame_cnt; // global shared between ISR and lichtkrant()
+
 const char dows[8][10]   = {"","Maandag","Dinsdag","Woensdag","Donderdag","Vrijdag","Zaterdag","Zondag"};
 const char months[13][10] = {"","Januari","Februari","Maart"    ,"April"  ,"Mei"     ,"Juni",
                                 "Juli"   ,"Augustus","September","Oktober","November","December"};
@@ -72,9 +74,16 @@ Returns  : -
 -------------------------------------------------------------------------*/
 void lichtkrant(void)
 {
-    static bool lk2run = false;
+    static uint8_t last_frame = 0;
+    static bool    lk2run     = false;
+    uint8_t now = frame_cnt;
     
-    BG_LEDb = 1;               // Time-measurement
+    if ((uint8_t)(now - last_frame) < LK_FRAME_DIV)
+    {
+        return; // nog geen volledig frame-interval verstreken
+    }
+    BG_LEDb = 1;               // Time-measurement (only with a full step)
+    last_frame = now;
     lichtkrant1();             // top row
     if (lk2run) lichtkrant2(); // bottom row
     lk2run = !lk2run;          // twice as slow as top row
@@ -115,37 +124,48 @@ void lichtkrant1(void)
         }
         else
         {
-            for (cy = MAX_Y-1; cy > 0; cy--)
-            {
-                 rgb_bufr[cy] &= 0x00FF; // clear bits 15-08
-                 rgb_bufr[cy] |= (rgb_bufr[cy-1] & 0xFF00);
-                 rgb_bufg[cy] &= 0x00FF; // clear bits 15-08
-                 rgb_bufg[cy] |= (rgb_bufg[cy-1] & 0xFF00);
-                 rgb_bufb[cy] &= 0x00FF; // clear bits 15-08
-                 rgb_bufb[cy] |= (rgb_bufb[cy-1] & 0xFF00);
-            } // for cy
-            chi = (uint8_t)lk1[cur_row1_idx]; // get new character
-            col = lk1c[cur_row1_idx];
-            for (bit = 0; bit < 8; bit++)
-            {
-                if (atascii[chi][7-bit] & (1<<(row1_bit)))
-                     setPixel(SCREEN,8+bit,0,col);
-                else setPixel(SCREEN,8+bit,0,BLACK);
-            } // for
-            if (--row1_bit < 0)
-            {
-                row1_bit = 7; // start with bit 7
-                if (++cur_row1_idx >= slen)
-                {
-                    cur_row1_idx = 0; // points to beginning of text
-                    for (i = 0; i < slen; i++)
-                    {   // change colors after 1 full run.
-                        lk1c[i]++;
-                        if      (lk1c[i] > WHITE)  lk1c[i] = CYAN;
-                        else if (lk1c[i] == BLACK) lk1c[i] = MAGENTA;
-                    } // for i
-                } // if
-            } // else
+          for (cy = MAX_Y - 1; cy > 0; cy--)
+          {
+              rgb_bufr[cy] = (uint16_t)((rgb_bufr[cy] & 0x00FFu) | (rgb_bufr[cy - 1] & 0xFF00u));
+              rgb_bufg[cy] = (uint16_t)((rgb_bufg[cy] & 0x00FFu) | (rgb_bufg[cy - 1] & 0xFF00u));
+              rgb_bufb[cy] = (uint16_t)((rgb_bufb[cy] & 0x00FFu) | (rgb_bufb[cy - 1] & 0xFF00u));
+          }
+
+          chi = (uint8_t)lk1[cur_row1_idx];
+          col = lk1c[cur_row1_idx];
+
+          uint8_t mask    = (uint8_t)(1u << row1_bit);
+          uint8_t pat     = 0u;
+          uint8_t out_bit = 1u;
+          const uint8_t *glyph = atascii[chi];
+
+          for (bit = 0; bit < 8; bit++)
+          {
+              if (glyph[7 - bit] & mask)
+              {
+                  pat |= out_bit;
+              }
+              out_bit <<= 1;
+          }
+
+          uint16_t hi = (uint16_t)pat << 8; // x = 8..15 -> bits 8..15
+          rgb_bufr[0] = (uint16_t)((rgb_bufr[0] & 0x00FFu) | (((col & RED)   == RED)   ? hi : 0u));
+          rgb_bufg[0] = (uint16_t)((rgb_bufg[0] & 0x00FFu) | (((col & GREEN) == GREEN) ? hi : 0u));
+          rgb_bufb[0] = (uint16_t)((rgb_bufb[0] & 0x00FFu) | (((col & BLUE)  == BLUE)  ? hi : 0u));
+          if (--row1_bit < 0)
+          {
+              row1_bit = 7; // start with bit 7
+              if (++cur_row1_idx >= slen)
+              {
+                  cur_row1_idx = 0; // points to beginning of text
+                  for (i = 0; i < slen; i++)
+                  {   // change colors after 1 full run.
+                      lk1c[i]++;
+                      if      (lk1c[i] > WHITE)  lk1c[i] = CYAN;
+                      else if (lk1c[i] == BLACK) lk1c[i] = MAGENTA;
+                  } // for i
+              } // if
+          } // if
         } // else
         break;
     } // switch (row1_std)
@@ -185,37 +205,48 @@ void lichtkrant2(void)
         }
         else
         {
-            for (cy = MAX_Y-1; cy > 0; cy--)
-            {
-                 rgb_bufr[cy] &= 0xFF00; // clear bits 07-00
-                 rgb_bufr[cy] |= (rgb_bufr[cy-1] & 0x00FF);
-                 rgb_bufg[cy] &= 0xFF00; // clear bits 07-00
-                 rgb_bufg[cy] |= (rgb_bufg[cy-1] & 0x00FF);
-                 rgb_bufb[cy] &= 0xFF00; // clear bits 07-00
-                 rgb_bufb[cy] |= (rgb_bufb[cy-1] & 0x00FF);
-            } // for cy
-            chi = (uint8_t)lk2[cur_row2_idx]; // get new character
-            col = lk2c[cur_row2_idx];         // get color of new character
-            for (bit = 0; bit < 8; bit++)
-            {
-                if (atascii[chi][7-bit] & (1<<(row2_bit)))
-                     setPixel(SCREEN,bit,0,col);
-                else setPixel(SCREEN,bit,0,BLACK);
-            } // for
-            if (--row2_bit < 0)
-            {
-                row2_bit = 7; // start with bits 7
-                if (++cur_row2_idx >= slen)
-                {
-                    cur_row2_idx = 0; // points to beginning of text
-                    for (i = 0; i < slen; i++)
-                    {   // change colors after 1 full run.
-                        lk2c[i]++;
-                        if      (lk2c[i] > WHITE)  lk2c[i] = CYAN;
-                        else if (lk2c[i] == BLACK) lk2c[i] = MAGENTA;
-                    } // for i
-                } // if
-            } // else
+          for (cy = MAX_Y - 1; cy > 0; cy--)
+          {
+              rgb_bufr[cy] = (uint16_t)((rgb_bufr[cy] & 0xFF00u) | (rgb_bufr[cy - 1] & 0x00FFu));
+              rgb_bufg[cy] = (uint16_t)((rgb_bufg[cy] & 0xFF00u) | (rgb_bufg[cy - 1] & 0x00FFu));
+              rgb_bufb[cy] = (uint16_t)((rgb_bufb[cy] & 0xFF00u) | (rgb_bufb[cy - 1] & 0x00FFu));
+          }
+
+          chi = (uint8_t)lk2[cur_row2_idx];
+          col = lk2c[cur_row2_idx];
+
+          uint8_t mask    = (uint8_t)(1u << row2_bit);
+          uint8_t pat     = 0u;
+          uint8_t out_bit = 1u;
+          const uint8_t *glyph = atascii[chi];
+
+          for (bit = 0; bit < 8; bit++)
+          {
+              if (glyph[7 - bit] & mask)
+              {
+                  pat |= out_bit;
+              }
+              out_bit <<= 1;
+          }
+
+          uint16_t lo = (uint16_t)pat; // x = 0..7 -> bits 0..7
+          rgb_bufr[0] = (uint16_t)((rgb_bufr[0] & 0xFF00u) | (((col & RED)   == RED)   ? lo : 0u));
+          rgb_bufg[0] = (uint16_t)((rgb_bufg[0] & 0xFF00u) | (((col & GREEN) == GREEN) ? lo : 0u));
+          rgb_bufb[0] = (uint16_t)((rgb_bufb[0] & 0xFF00u) | (((col & BLUE)  == BLUE)  ? lo : 0u));
+          if (--row2_bit < 0)
+          {
+              row2_bit = 7; // start with bit 7
+              if (++cur_row2_idx >= slen)
+              {
+                  cur_row2_idx = 0; // points to beginning of text
+                  for (i = 0; i < slen; i++)
+                  {   // change colors after 1 full run.
+                      lk2c[i]++;
+                      if      (lk2c[i] > WHITE)  lk2c[i] = CYAN;
+                      else if (lk2c[i] == BLACK) lk2c[i] = MAGENTA;
+                  } // for i
+              } // if
+          } // if
         } // else
         break;
     } // switch (row2_std)
@@ -471,7 +502,7 @@ int main(void)
         case 1 : add_task(tetrisMain    , "tetris", 150,   50); break; // Tetris game
         case 2 : add_task(snakeMain     , "snake" , 150,   50); break; // Snake game
         case 15: add_task(test_playfield, "test"  , 175, 2000); break; // Test
-       default : add_task(lichtkrant    , "lkrant", 100,   50);        // Lichtkrant
+       default : add_task(lichtkrant    , "lkrant", 100,    5);        // Lichtkrant
                  add_task(clock_task    , "rtc"   ,  75,20000);        // read date & time from DS3231
                  run_now_task("rtc");  // run task now, so date/time are initialized
                  eep_read_string(EEP_TEXT1,lk1);        // read top-row of lichtkrant

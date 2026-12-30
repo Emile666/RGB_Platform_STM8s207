@@ -34,6 +34,8 @@
 #include "command_interpreter.h"
 #include "scheduler.h"
 
+#define LK_FRAME_DIV   (1u) /* 2 = ~31,0 Hz (32,3 ms), 1 = ~62,0 Hz (16,1 ms) */
+
 void    lichtkrant(void);
 void    lichtkrant1(void);
 void    lichtkrant2(void);

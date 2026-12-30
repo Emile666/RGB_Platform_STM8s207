@@ -43,6 +43,8 @@ uint8_t  bz_rpt_max;       // number of beeps to make
 uint16_t bz_tmr;           // buzzer msec counter
 uint8_t  bz_freq = FREQ_1KHZ;
 
+volatile uint8_t frame_cnt = 0; // global shared between ISR and lichtkrant()
+
 /*------------------------------------------------------------------
   Purpose  : This is the buzzer routine which runs every msec. 
              (f=1 kHz). It is used by 1 kHz interrupt routine.
@@ -188,6 +190,7 @@ __interrupt void TIM2_UPD_OVF_IRQHandler(void)
     if (++current_row >= MAX_Y)
     {   // cycle through rows, enable one at a time
         current_row = 0;
+        frame_cnt++; // exactly once per 128 ticks (16,13 ms)
     } // if
     IRQ_LEDb     = 0; // Stop Time-measurement
     TIM2_SR1_UIF = 0; // Reset the interrupt otherwise it will fire again straight away.

@@ -81,7 +81,7 @@ void setPixel(bool screen, int8_t x, int8_t y, uint8_t col)
     } // if
     else
     {   // main Screen
-        if ((x >= 0) && (y >= 0) && (x < SIZE_X) && (y < MAX_Y))
+        if ((x >= 0) && (y >= 0) && (x < SIZE_X))
         {
             uint16_t bt = (1<<x);
             if ((col & RED)   ==  RED)   
@@ -122,7 +122,7 @@ uint8_t getPixel(bool screen, int8_t x, int8_t y)
     } // if
     else
     {   // main Screen
-        if ((x >= 0) && (y >= 0) && (x < SIZE_X) && (y < MAX_Y))
+        if ((x >= 0) && (y >= 0) && (x < SIZE_X))
         {
             bt = (1<<x);
             if ((rgb_bufr[y] & bt) == bt) col |= RED;
@@ -138,21 +138,20 @@ uint8_t getPixel(bool screen, int8_t x, int8_t y)
  Purpose   : This function draws a character with the specified colour on a
              screen. The (x,y) coordinate is that of the lower-left pixel in vertical
  	     orientation, or the lower-right pixel in horizontal orientation.
-  Variables: screen : [FIELD,SCREEN], Tetris playfield or main-screen
-             x      : the x position where the char is printed [0..SIZE_X-1]
+  Variables: x      : the x position where the char is printed [0..SIZE_X-1]
              y      : the y position where the char is printed [0..SIZE_Y-1]
              ch     : the character to display on the playfield
              colour : the specified colour for the Tetris block
              hv     : Horizontal (HOR) or Vertical (VERT) orientation
              Returns: -
   -------------------------------------------------------------------------*/
-void printChar(bool screen, int8_t x, int8_t y, uint8_t ch, uint8_t col, bool hv)
+void printChar(int8_t x, int8_t y, uint8_t ch, uint8_t col, bool hv)
 {
     short int byte, data, bit, chi;
     
     chi = (short int)ch;
-    if (chi < 96) chi -= 32; // Convert from ASCII to internal Atari code
-    if ((x >= 0) && (y >= 0) && (x < SIZE_X) && (y < MAX_Y))
+    //if (chi < 96) chi -= 32; // Convert from ASCII to internal Atari code
+    if ((x >= 0) && (y >= 0) && (x < SIZE_X))
     {
         for (byte = 0; byte < 8; byte++)
         {
@@ -162,14 +161,14 @@ void printChar(bool screen, int8_t x, int8_t y, uint8_t ch, uint8_t col, bool hv
                 if (hv == VERT)
                 {   // Vertical
                     if (data & (1<<(7-bit)))
-                         setPixel(screen,x+bit,y+byte,col);
-                    else setPixel(screen,x+bit,y+byte,BLACK);
+                         setPixel(SCREEN,x+bit,y+byte,col);
+                    else setPixel(SCREEN,x+bit,y+byte,BLACK);
                 } // if
                 else
                 {   // Horizontal
                     if (data & (1<<(7-bit)))
-                         setPixel(screen,x+byte,y+7-bit,col);
-                    else setPixel(screen,x+byte,y+7-bit,BLACK);
+                         setPixel(SCREEN,x+byte,y+7-bit,col);
+                    else setPixel(SCREEN,x+byte,y+7-bit,BLACK);
                 } // else
             } // for
         } // for
@@ -192,7 +191,7 @@ void printSmallChar(bool screen, int8_t x, int8_t y, uint8_t ch, uint8_t col, bo
 {
     uint8_t byte, data, bit;
     
-    if ((x >= 0) && (y >= 0) && (x < SIZE_X) && (y < MAX_Y))
+    if ((x >= 0) && (y >= 0) && (x < SIZE_X))
     {
         for (byte = 0; byte < 5; byte++)
         {
@@ -215,6 +214,26 @@ void printSmallChar(bool screen, int8_t x, int8_t y, uint8_t ch, uint8_t col, bo
         } // for
     } // if
 } // printSmallChar()
+
+/*-------------------------------------------------------------------------
+  Purpose   : Print game score at top of field (needs at least 2 PCBs).
+  Variables : score: the score to print
+  Returns   : -
+  -------------------------------------------------------------------------*/
+void printScore(uint16_t score)
+{
+    uint8_t  ch;
+    
+    ch = (uint8_t)(score / 10000); score -= ch * 10000;
+    printSmallChar(SCREEN, 0, 27, ch, BLUE, VERT);
+    ch = (uint8_t)(score /  1000); score -= ch * 1000;
+    printSmallChar(SCREEN, 3, 27, ch, CYAN, VERT);
+    ch = (uint8_t)(score /   100); score -= ch * 100;
+    printSmallChar(SCREEN, 6, 27, ch, BLUE, VERT);
+    ch = (uint8_t)(score /    10); score -= ch * 10;
+    printSmallChar(SCREEN, 9, 27, ch, CYAN, VERT);
+    printSmallChar(SCREEN,12, 27, (uint8_t)score, BLUE, VERT);
+} // printScore()
 
 /*-------------------------------------------------------------------------
  Purpose   : This function draws a line on a screen

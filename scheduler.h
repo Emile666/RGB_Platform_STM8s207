@@ -26,7 +26,7 @@
 
 #define MAX_TASKS	  (3)
 #define MAX_MSEC      (60000)
-#define TICKS_PER_SEC (4000L)
+#define TICKS_PER_SEC (1000L)
 #define NAME_LEN         (12) 
 
 #define TASK_READY    (0x01)

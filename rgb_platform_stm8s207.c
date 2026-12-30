@@ -20,11 +20,12 @@
 #include "rgb_platform_stm8s207.h"
 #include "pixel.h"
 #include "tetris.h"
+#include "snake.h"
 #include "eep.h"
 #include "i2c_bb.h"
 #include "i2c_ds3231_bb.h"
 
-char   *revision_nr = "0.32";   // RGB Platform SW revision number
+char   *revision_nr = "0.33";   // RGB Platform SW revision number
 extern uint8_t atascii[128][8]; // Atari XL Font
 extern char rs232_inbuf[];
 bool   dst_active = false; // true = Daylight Saving Time active
@@ -90,40 +91,20 @@ void lichtkrant1(void)
 {
     uint8_t maxch = MAX_CHAR_Y;
     uint8_t i, cy, col, chi, bit, slen;
-    //char    s2[40]; // Used for printing date and time
-    //int16_t temp;   // DS3231 temperature
-    //Time    p;      // DS3231 date and time
 
-/* 	ds3231_gettime(&p); // get date and time from RTC
-	strcpy(lk1,dows[p.dow & 0x07]);
-	sprintf(s2," %02d-%02d-%d, %02d:%02d:%02d ",p.date,p.mon,p.year,p.hour,p.min,p.sec); 
-	strcat(lk1,s2);
-	if (dst_active) strcat(lk1,"winter");
-	else            strcat(lk1,"zomer");
-	sprintf(s2,"tijd, temperatuur = %d.",temp>>2);
-	strcat(lk1,s2);
-    switch (temp & 0x03)
-	{
-		 case 0: strcat(lk1,"00"); break;
-		 case 1: strcat(lk1,"25"); break;
-		 case 2: strcat(lk1,"50"); break;
-		 case 3: strcat(lk1,"75"); break;
-	} // switch
-	strcat(lk1,"    ");
- */    
     slen = strlen(lk1);
     switch (row1_std)
     {
-    case 1: //Init., place 4 characters
+    case 1: //Init, place 2 characters per connected PCB
         for (i = 0; i < maxch; i++)
-        {   //        x   y    ch            col        orientation
-            printChar(SCREEN,8,i<<3,lk1[maxch-1-i],lk1c[maxch-1-i],HOR);
+        {   //        x      y  ch     col           orientation
+            printChar(8,i<<3,lk1[maxch-1-i],lk1c[maxch-1-i],HOR);
         }
         if (slen > maxch)
         {
-            cur_row1_idx = 4; // points to new character
-            row1_bit     = 7; // start with bit 7
-            row1_std     = 2; // goto next state
+            cur_row1_idx = maxch; // points to new character
+            row1_bit     = 7;     // start with bit 7
+            row1_std     = 2;     // goto next state
         } // if
         break;
     case 2: //SHL1 entire playfield and add new character
@@ -187,13 +168,13 @@ void lichtkrant2(void)
     case 1: //Init., place maxch characters
         for (i = 0; i < maxch; i++)
         {
-            printChar(SCREEN,0,i<<3,lk2[maxch-1-i],lk2c[maxch-1-i],HOR);
+            printChar(0,i<<3,lk2[maxch-1-i],lk2c[maxch-1-i],HOR);
         }
         if (slen > maxch)
         {
-            cur_row2_idx = 4; // points to new character
-            row2_bit     = 7; // start with bit 7
-            row2_std     = 2; // goto next state
+            cur_row2_idx = maxch; // points to new character
+            row2_bit     = 7;     // start with bit 7
+            row2_std     = 2;     // goto next state
         } // if
         break;
     case 2: //SHL1 entire playfield and add new character
@@ -252,24 +233,15 @@ void lichtkrant2(void)
 void color_text_input(char *s, uint8_t *scol)
 {
     uint8_t col = BLUE;
-    uint8_t cap = true;
     
     for (uint8_t i = 0; i < strlen(s); i++)
     {
-        if (cap == true)
-        {
-            cap = false;
-            if (col != WHITE) 
-                 scol[i] = ~col & 0x07; // invert color of first letter
-            else scol[i] = BLUE;
-        } // if
-        else scol[i] = col;
         if (s[i] == ' ')
         {
             col++;
             if (col > WHITE) col = BLUE;
-            cap = true;
         } // if
+        else scol[i] = col;
     } // for i   
 } // color_text_input()
 
@@ -487,7 +459,7 @@ int main(void)
     clk = initialise_system_clock(HSE); // Set system-clock to 24 MHz
     uart1_init(clk);                    // UART1 init. to 115200,8,N,1
     uart3_init(clk);                    // UART3 init. to 115200,8,N,1
-    setup_timers(clk,FREQ_4KHZ);        // Set Timer 2 for interrupt frequency
+    setup_timers(clk,FREQ_8KHZ);        // Set Timer 2 for interrupt frequency
     setup_gpio_ports();                 // Init. needed output-ports
     i2c_init_bb(I2C_CH0);               // Init. I2C bus 0 for bit-banging
     dip_sw = read_dip_switches();       // Read dip-switches
@@ -497,10 +469,15 @@ int main(void)
     switch (dip_sw)
     {
         case 1 : add_task(tetrisMain    , "tetris", 150,   50); break; // Tetris game
+        case 2 : add_task(snakeMain     , "snake" , 150,   50); break; // Snake game
         case 15: add_task(test_playfield, "test"  , 175, 2000); break; // Test
        default : add_task(lichtkrant    , "lkrant", 100,   50);        // Lichtkrant
                  add_task(clock_task    , "rtc"   ,  75,20000);        // read date & time from DS3231
                  run_now_task("rtc");  // run task now, so date/time are initialized
+                 eep_read_string(EEP_TEXT1,lk1);        // read top-row of lichtkrant
+                 eep_read_string(EEP_COL1,(char*)lk1c); // read colors of top-row
+                 lichtkrant1();        // init. top row of lichtkrant
+                 lichtkrant2();        // init. bottom row of lichtkrant
                  break;
     } // switch
     __enable_interrupt(); // set global interrupt enable, start task-scheduler
@@ -514,18 +491,15 @@ int main(void)
     sprintf(s,"DIP-SW: 0x%X\n",dip_sw);
     uart1_printf(s); // print status of dip-switches
     set_buzzer(FREQ_4KHZ,1);
-    eep_read_string(EEP_TEXT1,lk1);         // read top-row of lichtkrant
-    eep_read_string(EEP_COL1,(char*)lk1c);  // read colors of top-row
     
     while (true)
     {   // main loop
         dispatch_tasks(); // run the task-scheduler
         switch (rs232_command_handler()) // run command handler continuously
         {
-            case ERR_CMD: uart1_printf("Command Error\n"); 
+            case ERR_CMD: uart1_printf("Cmd Error\n"); 
                           break;
-            case ERR_NUM: sprintf(s,"Number Error (%s)\n",rs232_inbuf);
-                          uart1_printf(s);  
+            case ERR_NUM: uart1_printf("Num Error\n");
                           break;
             case ERR_I2C: break; // do not print anything 
             default     : break;

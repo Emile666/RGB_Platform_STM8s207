@@ -249,8 +249,6 @@ uint8_t execute_single_command(char *s)
                
 	   default: 
                rval = ERR_CMD;
-               sprintf(s2,"ERR.CMD[%s]\n",s);
-               uart1_printf(s2);
                break;
    } // switch
    return rval;	

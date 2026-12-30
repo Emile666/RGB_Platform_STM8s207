@@ -18,6 +18,7 @@
   You should have received a copy of the GNU General Public License
   along with this software.  If not, see <http://www.gnu.org/licenses/>.
   ================================================================== */ 
+#include <intrinsics.h>  // needed for cli() and sei()
 #include "scheduler.h"
       
 extern uint32_t millis(void);
@@ -60,6 +61,7 @@ void scheduler_isr(void)
             if(task_list[index].Counter == 0)
             {
                 // Set the flag and reset the counter;
+                task_list[index].Counter = task_list[index].Period;
                 task_list[index].Status |= TASK_READY;
             } // if
         } // else
@@ -87,7 +89,10 @@ void dispatch_tasks(void)
             time1 = millis(); // Read msec. timer
             task_list[index].Counter  = task_list[index].Period; // reset counter
             task_list[index].pFunction(); // run the task
+            __disable_interrupt(); // make sure this does not get interrupted!
             task_list[index].Status  &= ~TASK_READY; // reset the task when finished
+	    task_list[index].Counter  = task_list[index].Period; // reset counter
+            __enable_interrupt(); // enable interrupts again
             time2 = millis(); // read msec. timer
             if (time2 < time1) time2 += UINT32_MAX - time1; // overflows every 49.7 days, unlikely
             else               time2 -= time1; 
@@ -132,6 +137,7 @@ uint8_t add_task(void (*task_ptr)(), char *Name, uint16_t delay, uint16_t period
         task_list[index].Duration     = 0;              // Actual Task Duration
         task_list[index].Duration_Max = 0;              // Max. Task Duration
         strncpy(task_list[index].Name, Name, NAME_LEN); // Name of Task
+	task_list[index].Name[NAME_LEN - 1] = '\0';
         max_tasks++; // increase number of tasks
     } // if
     return NO_ERR;
@@ -157,7 +163,9 @@ uint8_t enable_task(char *Name, bool exclusive)
         {
             if (!strcmp(task_list[index].Name,Name))
             {   // task is found
+                __disable_interrupt(); // make sure this does not get interrupted!
                 task_list[index].Status |= TASK_ENABLED;
+                __enable_interrupt(); // enable interrupts again
                 found = true;
             } // if
             else if (exclusive)
@@ -190,7 +198,9 @@ uint8_t disable_task(char *Name)
         {
             if (!strcmp(task_list[index].Name,Name))
             {
+                __disable_interrupt(); // make sure this does not get interrupted!
                 task_list[index].Status &= ~TASK_ENABLED;
+                __enable_interrupt(); // enable interrupts again
                 found = true;
             } // if
             index++;

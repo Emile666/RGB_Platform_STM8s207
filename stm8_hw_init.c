@@ -27,7 +27,10 @@ extern uint16_t rgb_bufr[]; // The actual status of the red leds
 extern uint16_t rgb_bufg[]; // The actual status of the green leds
 extern uint16_t rgb_bufb[]; // The actual status of the blue leds
 
-uint8_t current_row = 0;         // Index which row in the hardware is enabled
+uint8_t current_row = 0;    // Index which row in the hardware is enabled
+
+uint8_t tmr_1khz_reload = 1; // reload value for 1 kHz interrupt timer
+uint8_t tmr_1khz_cnt    = 1; // counter for 1 kHz interrupt timer
 
 //------------------------------------------------
 // Buzzer variables
@@ -108,6 +111,32 @@ void set_buzzer(uint8_t freq, uint8_t nrbeeps)
     bz_on      = true;
 } // set_buzzer()
 
+
+/*------------------------------------------------------------------
+  Purpose  : Helper function to speed up sending RGB bits to the
+             HC595 shift-registers.
+  Variables: r: red color to send
+             g: green color to send
+             b: blue color to send
+  Returns  : -
+  ------------------------------------------------------------------*/
+void shift_byte_pc(uint8_t r, uint8_t g, uint8_t b)
+{
+    for (uint8_t i = 8; i != 0; i--)
+    {   // shift 8 bits into HC595 shift-register
+        uint8_t v = 0x00; // reset entire (!) Port C: SHCP clock = 0, all colors init to 0
+        if (r & 1u) v |= SDIN_R;
+        if (g & 1u) v |= SDIN_G;
+        if (b & 1u) v |= SDIN_B;
+
+        PC_ODR = v; // only works if SHCP, SDIN_R, SDIN_G, SDIN_B are connected to port C
+        r >>= 1;    // shift red color info
+        g >>= 1;    // shift green color info
+        b >>= 1;    // shift blue color info
+        PC_ODR = (uint8_t)(SHCP | v); // SHCP clock = 1, set color-info
+    } // for i
+} // shift_byte_pc()
+
 /*------------------------------------------------------------------
   Purpose  : This is the Timer-interrupt routine for the Timer 2 
              Overflow handler which runs every msec. (f=1 kHz). 
@@ -119,29 +148,42 @@ void set_buzzer(uint8_t freq, uint8_t nrbeeps)
 __interrupt void TIM2_UPD_OVF_IRQHandler(void)
 {
     IRQ_LEDb = 1;      // Start Time-measurement
-    t2_millis++;       // update millisecond counter
-    scheduler_isr();   // call the ISR routine for the task-scheduler
-    buzzer_isr();      // buzzer ISR routine
-    
-    ROWENAb = 0;
-    uint16_t colmask = 0x0001; // start with bit 0 to send to shift-register
-    for (uint8_t i = 0; i < SIZE_X; i++)
-    {   // shift color bits to hardware shift-registers
-        // A LED in hardware is enabled when the bit is 0, bits are inverted here.
-        SDIN_Rb   = (rgb_bufr[current_row] & colmask) ? 0 : 1;
-        SDIN_Gb   = (rgb_bufg[current_row] & colmask) ? 0 : 1;
-        SDIN_Bb   = (rgb_bufb[current_row] & colmask) ? 0 : 1;
-        SHCPb     = 1; // set clock for shift-register;
-        colmask <<= 1; // select next bit
-        SHCPb     = 0; // set clock to 0 again
-    } // for i
+    if (--tmr_1khz_cnt == 0)
+    {
+        tmr_1khz_cnt = tmr_1khz_reload; // reload counter
+        t2_millis++;                    // now exact 1x per ms (1 kHz)
+        scheduler_isr();                // 1 kHz task-scheduler
+        buzzer_isr();                   // 1 kHz buzzer
+    } // if
+
+    ROWENAb = 0;       // Disable PCB-card 3-to-8 decoder
+//    uint16_t colmask = 0x0001; // start with bit 0 to send to shift-register
+//    for (uint8_t i = 0; i < SIZE_X; i++)
+//    {   // shift color bits to hardware shift-registers
+//        // A LED in hardware is enabled when the bit is 0, bits are inverted here.
+//        SDIN_Rb   = (rgb_bufr[current_row] & colmask) ? 0 : 1;
+//        SDIN_Gb   = (rgb_bufg[current_row] & colmask) ? 0 : 1;
+//        SDIN_Bb   = (rgb_bufb[current_row] & colmask) ? 0 : 1;
+//        SHCPb     = 1; // set clock for shift-register;
+//        colmask <<= 1; // select next bit
+//        SHCPb     = 0; // set clock to 0 again
+//    } // for i
+//    Fast version made by AI:
+    uint8_t row  = current_row;
+    uint16_t r   = (uint16_t)~rgb_bufr[row];
+    uint16_t g   = (uint16_t)~rgb_bufg[row];
+    uint16_t b   = (uint16_t)~rgb_bufb[row];
+
+    shift_byte_pc((uint8_t)r,        (uint8_t)g,        (uint8_t)b);
+    shift_byte_pc((uint8_t)(r >> 8), (uint8_t)(g >> 8), (uint8_t)(b >> 8));
+    SHCPb = 0; // reset SHCP before STCP is set
     
     // Now clock bits from shift-registers to output-registers
     STCPb = 1; // set clock to 1
     //---------------------------------------------------------------
     // Select the next row: this varies from 0 to MAX_Y
     //---------------------------------------------------------------
-    PB_ODR = 0x80 | (current_row & 0x7F); // ROWENA=1 + Set PCB nr and ROW nr
+    PB_ODR = ROWENA | (current_row & 0x7F); // ROWENA=1 + Set PCB nr and ROW nr
     STCPb  = 0; // set clock to 0 again
     if (++current_row >= MAX_Y)
     {   // cycle through rows, enable one at a time
@@ -182,63 +224,51 @@ uint8_t initialise_system_clock(uint8_t clk)
 } // initialise_system_clock()
 
 /*-----------------------------------------------------------------------------
-  Purpose  : This routine initialises Timer 2 to generate a 1, 2 or 4 kHz interrupt.
+  Purpose  : This routine initialises Timer 2 to generate a system interrupt,
+             which is used to send all LED-data to the LEDs. The system-clock
+             is divided by 16 by the prescaler, so the effective timer-clock is
+             1 MHz. For 8 boards, there are 128 (MAX_Y) rows to update. 
+             For a 1 kHz interrupt, this is an update of 7.8 times per second.
+
+             freq. upd/s  fclk   divider    TIM2_ARRH TIM2_ARRL 
+             --------------------------------------------------
+             1 kHz  7.8  16 MHz 1000=0x03E8   0x03      0xE8
+             1 kHz  7.8  24 MHz 1500=0x05DC   0x05      0xDC
+             2 kHz 15.6  16 MHz  500=0x01F4   0x01      0xF4
+             2 kHz 15.6  24 MHz  750=0x02EE   0x02      0xEE
+             4 kHz 31.3  16 MHz  250=0x00FA   0x00      0xFA
+             4 kHz 31.3  24 MHz  375=0x0177   0x01      0x77
+             6 kHz 46.9  16 MHz  167=0x00A7   0x00      0xA7
+             6 kHz 46.9  24 MHz  250=0x00FA   0x00      0xFA
+             7 kHz 55.7  16 MHz  143=0x008F   0x00      0x8F
+             7 kHz 55.7  24 MHz  214=0x00D6   0x00      0xD6
+             8 kHz 62.5  16 MHz  125=0x007D   0x00      0x7D
+             8 kHz 62.5  24 MHz  188=0x00BC   0x00      0xBC
   Variables: clk : [HSE,HSI]
-             freq: [FREQ_1KHZ,FREQ_2KHZ,FREQ_4KHz]
+             freq: [FREQ_1KHZ, FREQ_2KHZ, FREQ_4KHz, FREQ_6KHz, FREQ_7KHz, FREQ_8KHz]
   Returns  : -
   ---------------------------------------------------------------------------*/
 void setup_timers(uint8_t clk, uint8_t freq)
 {
-    //----------------------------------------------------------
-    // Timer 2 values for an interrupt frequency of 1 kHz
-    //   16 MHz: TIM2_ARRH=0x03, TIM2_ARRL=0xE8 (0x03E8 = 1000)
-    //   24 MHz: TIM2_ARRH=0x05, TIM2_ARRL=0xDC (0x05DC = 1500)
-    //----------------------------------------------------------
-    // Timer 2 values for an interrupt frequency of 2 kHz
-    //   16 MHz: TIM2_ARRH=0x01, TIM2_ARRL=0xF4 (0x01F4 =  500)
-    //   24 MHz: TIM2_ARRH=0x02, TIM2_ARRL=0xEE (0x02EE =  750)
-    //----------------------------------------------------------
-    // Timer 2 values for an interrupt frequency of 4 kHz
-    //   16 MHz: TIM2_ARRH=0x00, TIM2_ARRL=0xFA (0x00FA =  250)
-    //   24 MHz: TIM2_ARRH=0x01, TIM2_ARRL=0x77 (0x0177 =  375)
-    //----------------------------------------------------------
-    TIM2_PSCR    = 0x04;  //  Prescaler = 16
+    const uint8_t hseTmrM[6] = {0x05,0x02,0x01,0x00,0x00,0x00};
+    const uint8_t hseTmrL[6] = {0xDC,0xEE,0x77,0xFA,0xD6,0xBC};
+    const uint8_t hsiTmrM[6] = {0x03,0x01,0x00,0x00,0x00,0x00};
+    const uint8_t hsiTmrL[6] = {0xE8,0xF4,0xFA,0xA7,0x8F,0x7D};
+    const uint8_t kHzTmr[6]  = {   1,   2,   4,   6,   7,   8};
+
+    TIM2_PSCR = 0x04;  //  Prescaler = 16
     if (clk == HSE)
     {   // external 24 MHz HSE oscillator
-        if (freq == FREQ_2KHZ)
-        {
-            TIM2_ARRH    = 0x02;  //  High byte for 24 MHz -> 2 kHZ
-            TIM2_ARRL    = 0xEE;  //  Low  byte for 24 MHz -> 2 kHz
-        } // if
-        else if (freq == FREQ_4KHZ)
-        {
-            TIM2_ARRH    = 0x01;  //  High byte for 24 MHz -> 4 kHZ
-            TIM2_ARRL    = 0x77;  //  Low  byte for 24 MHz -> 4 kHz
-        } // else if
-        else
-        {
-            TIM2_ARRH    = 0x05;  //  High byte for 24 MHz -> 1 kHZ
-            TIM2_ARRL    = 0xDC;  //  Low  byte for 24 MHz -> 1 kHz
-        } // else
+        TIM2_ARRH = hseTmrM[freq];
+        TIM2_ARRL = hseTmrL[freq];
     } // if
     else
     {   // internal 16 MHz HSI oscillator
-        if (freq == FREQ_2KHZ)
-        {
-            TIM2_ARRH    = 0x01;  //  High byte for 16 MHz -> 2 kHZ
-            TIM2_ARRL    = 0xF4;  //  Low  byte for 16 MHz -> 2 kHz
-        } // if
-        else if (freq == FREQ_4KHZ)
-        {
-            TIM2_ARRH    = 0x00;  //  High byte for 16 MHz -> 4 kHZ
-            TIM2_ARRL    = 0xFA;  //  Low  byte for 16 MHz -> 4 kHz
-        } // else if
-        else
-        {
-            TIM2_ARRH    = 0x03;  //  High byte for 16 MHz -> 1 kHZ
-            TIM2_ARRL    = 0xE8;  //  Low  byte for 16 MHz -> 1 kHz
-        } // else
+        TIM2_ARRH = hsiTmrM[freq];
+        TIM2_ARRL = hsiTmrL[freq];
     } // else
+    tmr_1khz_reload = kHzTmr[freq]; // set reload timer for interrupt
+    tmr_1khz_cnt    = kHzTmr[freq]; // init. counter to reload value
     TIM2_IER_UIE = 1;     //  Enable the update interrupts
     TIM2_CR1_CEN = 1;     //  Finally enable the timer
 } // setup_timers()

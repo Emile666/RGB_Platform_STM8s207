@@ -45,8 +45,9 @@
 void    clearScreen(bool screen);
 void    setPixel(bool screen, int8_t x, int8_t y, uint8_t col);
 uint8_t getPixel(bool screen, int8_t x, int8_t y);
-void    printChar(bool screen, int8_t x, int8_t y, uint8_t ch, uint8_t col, bool hv);
+void    printChar(int8_t x, int8_t y, uint8_t ch, uint8_t col, bool hv);
 void    printSmallChar(bool screen, int8_t x, int8_t y, uint8_t ch, uint8_t col, bool hv);
+void    printScore(uint16_t score);
 void    drawLine(bool screen, int8_t x0, int8_t y0, int8_t x1, int8_t y1, uint8_t col);
 
 #endif

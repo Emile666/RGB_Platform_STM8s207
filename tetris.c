@@ -29,7 +29,7 @@ int8_t   shift = 0;		// | Variables for
 uint8_t  direction = 1;	        // | text output
 uint8_t  nextShape[3] = {0x00}; // First 3 bits from LSB are shape, next 3 are color
 uint8_t  level, count;          // current level, frame count
-uint16_t score;                 // current score
+uint16_t tScore;                // current Tetris score
 
 uint8_t  shape;    // Type of current Tetris block
 uint8_t  rotation; // Orientation of the current Tetris block
@@ -818,27 +818,6 @@ void downOneRowInField(int8_t src_y)
 } // downOneRowInField()
 
 /*-------------------------------------------------------------------------
-  Purpose   : Print Tetris game score at top of field (needs at least 2 PCBs).
-  Variables : -
-  Returns   : -
-  -------------------------------------------------------------------------*/
-void printScore(void)
-{
-    uint16_t tmpScore = score;
-    uint8_t  ch;
-    
-    ch = (uint8_t)(tmpScore / 10000); tmpScore -= ch * 10000;
-    printSmallChar(SCREEN, 0, 27, ch, BLUE, VERT);
-    ch = (uint8_t)(tmpScore /  1000); tmpScore -= ch * 1000;
-    printSmallChar(SCREEN, 3, 27, ch, CYAN, VERT);
-    ch = (uint8_t)(tmpScore /   100); tmpScore -= ch * 100;
-    printSmallChar(SCREEN, 6, 27, ch, BLUE, VERT);
-    ch = (uint8_t)(tmpScore /    10); tmpScore -= ch * 10;
-    printSmallChar(SCREEN, 9, 27, ch, CYAN, VERT);
-    printSmallChar(SCREEN,12, 27, (uint8_t)tmpScore, BLUE, VERT);
-} // printScore()
-
-/*-------------------------------------------------------------------------
   Purpose   : the Tetris Game Screen
   Variables : -
   Returns   : -
@@ -848,14 +827,14 @@ void tetrisGameScreen(void)
     int8_t tmpY;
     uint8_t mpy; // multiply factor for original Sega scoring system
     
-    printScore(); // print Tetris current score
+    printScore(tScore); // print Tetris current score
     if (gameFlags & (1<<NEW_GAME)) // Game just started
     {
         nextShape[0] = (RandomNumber() % 7); // | Fill in
         nextShape[1] = (RandomNumber() % 7); // | the shape
         nextShape[2] = (RandomNumber() % 7); // | stack
         clearScreen(FIELD);  // Clear the Tetris playfield
-        score     = 0;
+        tScore    = 0;
         count     = 0;
         shift     = 0;
         direction = 1;
@@ -863,7 +842,7 @@ void tetrisGameScreen(void)
         gameFlags = (1<<NEW_SHAPE); // Generate new shape
     } // if
 
-    level = (score / LEVEL_GAIN) + 1; // increase level every LEVEL_GAIN points
+    level = (tScore / LEVEL_GAIN) + 1; // increase level every LEVEL_GAIN points
     if (level > MAX_LEVEL) level = MAX_LEVEL;
     if (level >= 8) 
          mpy = 5;
@@ -879,7 +858,7 @@ void tetrisGameScreen(void)
         } // if
         gameFlags |= (1<<NEW_SHAPE);             // Need to start new shape
         drawShape(FIELD, x, y, shape, rotation); // Place Tetris block in playfield
-        score += 10; // add 10 points for every positioned shape
+        tScore += 10; // add 10 points for every positioned shape
 
         // scan the whole gaming field to look for rows that need to be erased
         for (tmpY = 0; tmpY < TETRIS_SIZE_Y; tmpY++)
@@ -930,7 +909,7 @@ void tetrisGameScreen(void)
                 } // if
             } // for
             // Original Sega Scoring system: https://tetris.wiki/Scoring
-            score += (uint16_t)100 * nrFullRows * mpy;
+            tScore += (uint16_t)100 * nrFullRows * mpy;
             gameFlags &= ~(1<<ROW_FOUND);
             count = 0;
         } // if
@@ -949,7 +928,7 @@ void tetrisGameScreen(void)
         } // else
         if (gameFlags & (1<<FAST_DROP))
         {
-            score += mpy; // add points for every lowering with a fast drop
+            tScore += mpy; // add points for every lowering with a fast drop
         } // if
         count = 0;
     } // if
@@ -964,12 +943,12 @@ void tetrisGameScreen(void)
 void tetrisMenuScreen(void)
 {
 	gameFlags |= (1<<NEW_GAME);
-	printChar(SCREEN,  2, shift+40, 'T', RED    ,VERT);
-	printChar(SCREEN,  2, shift+32, 'E', GREEN  ,VERT);
-	printChar(SCREEN,  2, shift+24, 'T', BLUE   ,VERT);
-	printChar(SCREEN,  2, shift+16, 'R', MAGENTA,VERT);
-	printChar(SCREEN,  2, shift+ 8, 'I', YELLOW ,VERT);
-	printChar(SCREEN,  2, shift   , 'S', WHITE  ,VERT);
+	printChar(2, shift+40, 'T', RED    ,VERT);
+	printChar(2, shift+32, 'E', GREEN  ,VERT);
+	printChar(2, shift+24, 'T', BLUE   ,VERT);
+	printChar(2, shift+16, 'R', MAGENTA,VERT);
+	printChar(2, shift+ 8, 'I', YELLOW ,VERT);
+	printChar(2, shift   , 'S', WHITE  ,VERT);
 	drawShape(SCREEN, 11, shift+4 , TYPE_T, EAST);
 	drawShape(SCREEN, 11, shift+12, TYPE_S, EAST);
 	drawShape(SCREEN, 11, shift+20, TYPE_Z, EAST);
@@ -993,23 +972,23 @@ void tetrisPauseScreen(void)
 	short int lvl1, lvl2;
 	int tmpLevel = level;
         
-	printChar(SCREEN, 1,shift+29,'P', RED, VERT);
-	printChar(SCREEN, 1,shift+21,'a', RED, VERT);
-	printChar(SCREEN, 1,shift+14,'u', RED, VERT);
-	printChar(SCREEN, 1,shift+ 7,'s', RED, VERT);
-	printChar(SCREEN, 1,shift   ,'e', RED, VERT);
+	printChar(1,shift+29,'P', RED, VERT);
+	printChar(1,shift+21,'a', RED, VERT);
+	printChar(1,shift+14,'u', RED, VERT);
+	printChar(1,shift+ 7,'s', RED, VERT);
+	printChar(1,shift   ,'e', RED, VERT);
 
-	printChar(SCREEN, 9,shift+37,'L', GREEN, VERT);
-	printChar(SCREEN, 9,shift+29,'e', GREEN, VERT);
-	printChar(SCREEN, 9,shift+21,'v', GREEN, VERT);
-	printChar(SCREEN, 9,shift+14,'e', GREEN, VERT);
-	printChar(SCREEN, 9,shift+ 7,'l', GREEN, VERT);
+	printChar(9,shift+37,'L', GREEN, VERT);
+	printChar(9,shift+29,'e', GREEN, VERT);
+	printChar(9,shift+21,'v', GREEN, VERT);
+	printChar(9,shift+14,'e', GREEN, VERT);
+	printChar(9,shift+ 7,'l', GREEN, VERT);
 	lvl2 = (tmpLevel / 10);
 	tmpLevel -= lvl2*10;
 	lvl1 = tmpLevel;
 
-	printChar(SCREEN, 9,shift  ,'0'+lvl2, YELLOW,VERT); // | Current
-	printChar(SCREEN, 9,shift-7,'0'+lvl1, YELLOW,VERT); // |  Level
+	printChar(9,shift  ,'0'+lvl2, YELLOW,VERT); // | Current
+	printChar(9,shift-7,'0'+lvl1, YELLOW,VERT); // |  Level
 
 	if (direction) shift++;
 	else	       shift--;
@@ -1025,17 +1004,17 @@ void tetrisPauseScreen(void)
 void tetrisGameOverScreen(void)
 {
 	short int ch1, ch2, ch3, ch4, ch5, ch6;
-	int tmpScore = score;
+	int tmpScore = tScore;
         
-	printChar(SCREEN, 1,shift+56, 'G', RED,VERT);
-	printChar(SCREEN, 1,shift+48, 'A', RED,VERT);
-	printChar(SCREEN, 1,shift+40, 'M', RED,VERT);
-	printChar(SCREEN, 1,shift+32, 'E', RED,VERT);
+	printChar(1,shift+56, 'G', RED,VERT);
+	printChar(1,shift+48, 'A', RED,VERT);
+	printChar(1,shift+40, 'M', RED,VERT);
+	printChar(1,shift+32, 'E', RED,VERT);
 
-	printChar(SCREEN, 1,shift+24, 'O', RED,VERT);
-	printChar(SCREEN, 1,shift+16, 'V', RED,VERT);
-	printChar(SCREEN, 1,shift+ 8, 'E', RED,VERT);
-	printChar(SCREEN, 1,shift   , 'R', RED,VERT);
+	printChar(1,shift+24, 'O', RED,VERT);
+	printChar(1,shift+16, 'V', RED,VERT);
+	printChar(1,shift+ 8, 'E', RED,VERT);
+	printChar(1,shift   , 'R', RED,VERT);
 	ch6 = tmpScore / 100000; tmpScore -= ch6 * 100000;
 	ch5 = tmpScore /  10000; tmpScore -= ch5 *  10000;
 	ch4 = tmpScore /   1000; tmpScore -= ch4 *   1000;
@@ -1043,12 +1022,12 @@ void tetrisGameOverScreen(void)
 	ch2 = tmpScore /    10;  tmpScore -= ch2 *     10;
 	ch1 = tmpScore;
 
-	printChar(SCREEN, 9,shift+48, '0'+ch6, YELLOW,VERT); // |
-	printChar(SCREEN, 9,shift+40, '0'+ch5, YELLOW,VERT); // | Final
-	printChar(SCREEN, 9,shift+32, '0'+ch4, YELLOW,VERT); // |
-	printChar(SCREEN, 9,shift+24, '0'+ch3, YELLOW,VERT); // |
-	printChar(SCREEN, 9,shift+16, '0'+ch2, YELLOW,VERT); // |	score
-	printChar(SCREEN, 9,shift+ 8, '0'+ch1, YELLOW,VERT); // |
+	printChar(9,shift+48, '0'+ch6, YELLOW,VERT); // |
+	printChar(9,shift+40, '0'+ch5, YELLOW,VERT); // | Final
+	printChar(9,shift+32, '0'+ch4, YELLOW,VERT); // |
+	printChar(9,shift+24, '0'+ch3, YELLOW,VERT); // |
+	printChar(9,shift+16, '0'+ch2, YELLOW,VERT); // |	score
+	printChar(9,shift+ 8, '0'+ch1, YELLOW,VERT); // |
 
 	if (direction) shift++;
 	else	       shift--;

@@ -71,7 +71,7 @@
 // SIZE_X: the number of LEDs in the X-direction (left to right)
 // SIZE_Y: the number of LEDs in the Y-direction (bottom to top)
 //---------------------------------------------------------------
-#define NR_OF_BOARDS (2)  /* The number of new PCBs connected in series */
+#define NR_OF_BOARDS (8)  /* The number of new PCBs connected in series */
 #define SIZE_X       (16)
 #define SIZE_Y       (16) /* New PCB is 16 rows, old PCB was 32 rows */
 
@@ -100,9 +100,9 @@
 
 #define ROWENAb     (PB_ODR_ODR7)
 
-//-----------------------------
-// PORT C defines
-//-----------------------------
+//-----------------------------------------------------------------------
+// PORT C defines, NOTE: only connect 74HC595 IO here, no other IO pins!
+//-----------------------------------------------------------------------
 #define SHCP        (0x20) /* PC5 */
 #define STCP        (0x10) /* PC4 */
 #define SDIN_R      (0x08) /* PC3 */
@@ -115,7 +115,9 @@
 #define SDIN_Rb     (PC_ODR_ODR3) /* Serial Data In Red color */
 #define SDIN_Gb     (PC_ODR_ODR2) /* Serial Data In Green color */ 
 #define SDIN_Bb     (PC_ODR_ODR1) /* Serial Data In Blue color */
-      
+
+#define SHREG_MASK  (SHCP | SDIN_R | SDIN_G | SDIN_B) /* Note: STCP not in here! */
+
 //-----------------------------
 // PORT D defines
 //-----------------------------
@@ -170,6 +172,9 @@
 #define FREQ_1KHZ (0)
 #define FREQ_2KHZ (1)
 #define FREQ_4KHZ (2)
+#define FREQ_6KHZ (3)
+#define FREQ_7KHZ (4)
+#define FREQ_8KHZ (5)
 
 //-----------------------------
 // Defines for system clock
